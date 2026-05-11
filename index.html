@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>シンプルチェス</title>
+  <style>
+    :root {
+      --light-square: #eeeed2;
+      --dark-square: #769656;
+      --selected-square: rgba(255, 255, 51, 0.5);
+      --highlight-move: rgba(0, 0, 0, 0.15);
+    }
+
+    body {
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background-color: #f4f4f9;
+      margin: 0;
+      padding: 20px;
+      color: #333;
+    }
+
+    h1 {
+      margin-top: 0;
+      margin-bottom: 10px;
+    }
+
+    .info-panel {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+      max-width: 400px;
+      margin-bottom: 15px;
+    }
+
+    .status {
+      font-size: 1.2rem;
+      font-weight: bold;
+      padding: 8px 16px;
+      border-radius: 20px;
+      background-color: #fff;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    .turn-white { color: #555; border-left: 4px solid #ddd; }
+    .turn-black { color: #111; border-left: 4px solid #333; }
+
+    button {
+      padding: 8px 16px;
+      font-size: 1rem;
+      cursor: pointer;
+      background-color: #4a90e2;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      transition: background-color 0.2s;
+    }
+
+    button:hover {
+      background-color: #357abd;
+    }
+
+    .board-container {
+      width: 95vw;
+      max-width: 400px;
+      aspect-ratio: 1 / 1;
+      border: 4px solid #333;
+      border-radius: 4px;
+      box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+      background-color: #fff;
+      position: relative;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      width: 100%;
+      height: 100%;
+    }
+
+    .square {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: clamp(24px, 8vw, 40px);
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+    }
+
+    .square.light { background-color: var(--light-square); }
+    .square.dark { background-color: var(--dark-square); }
+
+    /* 選択されたマスのハイライト */
+    .square.selected::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--selected-square);
+    }
+
+    /* 移動可能なマスのマーカー */
+    .square.possible-move::after {
+      content: '';
+      position: absolute;
+      width: 25%;
+      height: 25%;
+      border-radius: 50%;
+      background-color: var(--highlight-move);
+      z-index: 1;
+    }
+
+    /* 敵の駒がある移動可能マスのマーカー */
+    .square.possible-move.has-enemy::after {
+      width: 80%;
+      height: 80%;
+      background-color: transparent;
+      border: 4px solid var(--highlight-move);
+      border-radius: 50%;
+    }
+
+    .piece {
+      position: relative;
+      z-index: 2;
+      /* 駒を少し浮かせるためのシャドウ */
+      filter: drop-shadow(0 2px 2px rgba(0,0,0,0.4));
+      line-height: 1;
+    }
+
+    .piece.white {
+      color: #fff;
+      /* 白駒を見やすくするための黒い縁取り */
+      text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+    }
+
+    .piece.black {
+      color: #111;
+      /* 黒駒を少し際立たせるための白い縁取り */
+      text-shadow: 1px 1px 0 #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff;
+    }
+
+    .rules {
+      max-width: 400px;
+      margin-top: 20px;
+      font-size: 0.9rem;
+      color: #666;
+      background: #fff;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .rules p { margin: 5px 0; }
+
+    /* メッセージオーバーレイ */
+    .overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255, 255, 255, 0.85);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 10;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s;
+    }
+    .overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .overlay-message {
+      font-size: 2rem;
+      font-weight: bold;
+      color: #e74c3c;
+      margin-bottom: 20px;
+      text-align: center;
+      text-shadow: 1px 1px 2px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+
+  <h1>シンプルチェス</h1>
+  
+  <div class="info-panel">
+    <div id="status" class="status turn-white">白のターン</div>
+    <button onclick="initGame()">リセット</button>
+  </div>
+
+  <div class="board-container">
+    <div id="board" class="board"></div>
+    <div id="overlay" class="overlay">
+      <div id="overlay-message" class="overlay-message"></div>
+      <button onclick="initGame()">もう一度遊ぶ</button>
+    </div>
+  </div>
+
+  <div class="rules">
+    <strong>簡易ルール:</strong>
+    <p>・相手の「キング (♚/♔)」を取ったら勝ちです。</p>
+    <p>・ポーン(歩)は最初の1歩だけ2マス進めます。</p>
+    <p>・ポーンが一番奥まで進むと、自動的にクイーン(最強の駒)に昇格します。</p>
+    <p>・※キャスリング、アンパッサンはありません。</p>
+  </div>
+
+  <script>
+    // 駒のユニコード記号（黒塗りの記号に統一し、CSSで色分けする）
+    const SYMBOLS = {
+      K: '♚', // King
+      Q: '♛', // Queen
+      R: '♜', // Rook
+      B: '♝', // Bishop
+      N: '♞', // Knight
+      P: '♟'  // Pawn
+    };
+
+    let board = [];
+    let currentPlayer = 'white';
+    let selectedSquare = null;
+    let possibleMoves = [];
+    let isGameOver = false;
+
+    const boardElement = document.getElementById('board');
+    const statusElement = document.getElementById('status');
+    const overlayElement = document.getElementById('overlay');
+    const overlayMessageElement = document.getElementById('overlay-message');
+
+    // ゲームの初期化
+    function initGame() {
+      // 8x8の盤面を初期化
+      const initialLayout = [
+        ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'], // 黒の後衛
+        ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'], // 黒のポーン
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+        ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'], // 白のポーン
+        ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']  // 白の後衛
+      ];
+
+      board = initialLayout.map((row, rIdx) =>
+        row.map(type => {
+          if (!type) return null;
+          return { type: type, color: rIdx < 2 ? 'black' : 'white' };
+        })
+      );
+
+      currentPlayer = 'white';
+      selectedSquare = null;
+      possibleMoves = [];
+      isGameOver = false;
+      
+      overlayElement.classList.remove('active');
+      updateStatusDisplay();
+      renderBoard();
+    }
+
+    // 盤面内に収まっているかチェック
+    function isValidPos(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    // 移動可能マスの計算
+    function calculateValidMoves(r, c) {
+      const piece = board[r][c];
+      if (!piece) return [];
+      const moves = [];
+      const color = piece.color;
+      const oppColor = color === 'white' ? 'black' : 'white';
+
+      // まっすぐ進む系（ルーク、ビショップ、クイーン）
+      function addSliding(dirs) {
+        for (let [dr, dc] of dirs) {
+          let nr = r + dr;
+          let nc = c + dc;
+          while (isValidPos(nr, nc)) {
+            let target = board[nr][nc];
+            if (!target) {
+              moves.push({ r: nr, c: nc });
+            } else {
+              if (target.color === oppColor) {
+                moves.push({ r: nr, c: nc }); // 敵を取れる
+              }
+              break; // 駒があったらそれ以上先には進めない
+            }
+            nr += dr;
+            nc += dc;
+          }
+        }
+      }
+
+      // 1ステップ進む系（キング、ナイト）
+      function addSteps(offsets) {
+        for (let [dr, dc] of offsets) {
+          let nr = r + dr;
+          let nc = c + dc;
+          if (isValidPos(nr, nc)) {
+            let target = board[nr][nc];
+            if (!target || target.color === oppColor) {
+              moves.push({ r: nr, c: nc });
+            }
+          }
+        }
+      }
+
+      if (piece.type === 'P') {
+        const dir = color === 'white' ? -1 : 1;
+        const startRow = color === 'white' ? 6 : 1;
+        
+        // 1歩前進
+        if (isValidPos(r + dir, c) && !board[r + dir][c]) {
+          moves.push({ r: r + dir, c: c });
+          // 初回のみ2歩前進
+          if (r === startRow && !board[r + dir * 2][c]) {
+            moves.push({ r: r + dir * 2, c: c });
+          }
+        }
+        // 斜め前の敵を取る
+        for (let dc of [-1, 1]) {
+          if (isValidPos(r + dir, c + dc)) {
+            let target = board[r + dir][c + dc];
+            if (target && target.color === oppColor) {
+              moves.push({ r: r + dir, c: c + dc });
+            }
+          }
+        }
+      } else if (piece.type === 'R') {
+        addSliding([[-1,0], [1,0], [0,-1], [0,1]]);
+      } else if (piece.type === 'B') {
+        addSliding([[-1,-1], [-1,1], [1,-1], [1,1]]);
+      } else if (piece.type === 'Q') {
+        addSliding([[-1,0], [1,0], [0,-1], [0,1], [-1,-1], [-1,1], [1,-1], [1,1]]);
+      } else if (piece.type === 'K') {
+        addSteps([[-1,0], [1,0], [0,-1], [0,1], [-1,-1], [-1,1], [1,-1], [1,1]]);
+      } else if (piece.type === 'N') {
+        addSteps([[-2,-1], [-2,1], [-1,-2], [-1,2], [1,-2], [1,2], [2,-1], [2,1]]);
+      }
+
+      return moves;
+    }
+
+    // マスクリック時の処理
+    function handleSquareClick(r, c) {
+      if (isGameOver) return;
+
+      const clickedPiece = board[r][c];
+
+      // 既に駒が選択されている場合
+      if (selectedSquare) {
+        const move = possibleMoves.find(m => m.r === r && m.c === c);
+        
+        if (move) {
+          // 移動を実行
+          executeMove(selectedSquare.r, selectedSquare.c, r, c);
+        } else if (clickedPiece && clickedPiece.color === currentPlayer) {
+          // 別の自分の駒をクリックした場合は選択を切り替え
+          selectedSquare = { r, c };
+          possibleMoves = calculateValidMoves(r, c);
+          renderBoard();
+        } else {
+          // それ以外の場所をクリックした場合は選択解除
+          selectedSquare = null;
+          possibleMoves = [];
+          renderBoard();
+        }
+      } 
+      // まだ駒が選択されていない場合
+      else {
+        if (clickedPiece && clickedPiece.color === currentPlayer) {
+          selectedSquare = { r, c };
+          possibleMoves = calculateValidMoves(r, c);
+          renderBoard();
+        }
+      }
+    }
+
+    // 駒の移動を実行
+    function executeMove(fromR, fromC, toR, toC) {
+      const piece = board[fromR][fromC];
+      const targetPiece = board[toR][toC];
+
+      // 敵のキングを取ったら勝利
+      if (targetPiece && targetPiece.type === 'K') {
+        isGameOver = true;
+        showGameOver(currentPlayer === 'white' ? '白' : '黒');
+      }
+
+      // 移動
+      board[toR][toC] = piece;
+      board[fromR][fromC] = null;
+
+      // ポーンの昇格（奥まで到達したら無条件でクイーンに）
+      if (piece.type === 'P') {
+        if ((piece.color === 'white' && toR === 0) || (piece.color === 'black' && toR === 7)) {
+          piece.type = 'Q';
+        }
+      }
+
+      // ターン切り替え
+      if (!isGameOver) {
+        currentPlayer = currentPlayer === 'white' ? 'black' : 'white';
+      }
+      
+      selectedSquare = null;
+      possibleMoves = [];
+      
+      updateStatusDisplay();
+      renderBoard();
+    }
+
+    // ステータス表示の更新
+    function updateStatusDisplay() {
+      if (isGameOver) return;
+      statusElement.textContent = currentPlayer === 'white' ? '白のターン' : '黒のターン';
+      statusElement.className = 'status ' + (currentPlayer === 'white' ? 'turn-white' : 'turn-black');
+    }
+
+    // ゲーム終了画面の表示
+    function showGameOver(winnerName) {
+      statusElement.textContent = 'ゲーム終了！';
+      overlayMessageElement.textContent = `${winnerName}の勝利！`;
+      overlayElement.classList.add('active');
+    }
+
+    // 盤面の描画
+    function renderBoard() {
+      boardElement.innerHTML = '';
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const square = document.createElement('div');
+          
+          // 市松模様の背景色
+          const isLight = (r + c) % 2 === 0;
+          square.className = `square ${isLight ? 'light' : 'dark'}`;
+
+          // 選択マスのハイライト
+          if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
+            square.classList.add('selected');
+          }
+
+          // 移動可能マスのマーカー
+          const isPossible = possibleMoves.some(m => m.r === r && m.c === c);
+          if (isPossible) {
+            square.classList.add('possible-move');
+            if (board[r][c]) {
+              square.classList.add('has-enemy');
+            }
+          }
+
+          // 駒の配置
+          const piece = board[r][c];
+          if (piece) {
+            const pieceEl = document.createElement('span');
+            pieceEl.className = `piece ${piece.color}`;
+            pieceEl.textContent = SYMBOLS[piece.type];
+            square.appendChild(pieceEl);
+          }
+
+          // クリックイベント
+          square.onclick = () => handleSquareClick(r, c);
+
+          boardElement.appendChild(square);
+        }
+      }
+    }
+
+    // アプリ起動
+    initGame();
+  </script>
+</body>
+</html>
